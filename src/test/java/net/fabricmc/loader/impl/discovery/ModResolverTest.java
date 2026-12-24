@@ -96,6 +96,23 @@ public class ModResolverTest {
 		Assertions.assertFalse(exception.getMessage().contains("fabric-api-base"));
 	}
 
+	@Test
+	public void testBreaksConstraintSuggestsAllowedVersion() throws VersionParsingException {
+		ModCandidateImpl sodium = createMod(MockV1ModMetadata.builder("sodium", "0.5.11"));
+		ModCandidateImpl immersivePortals = createMod(MockV1ModMetadata.builder("immersive-portals", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.BREAKS, "sodium",
+						Arrays.asList("<0.5.3", ">0.5.3"))));
+
+		List<ModCandidateImpl> modCandidates = new ArrayList<>();
+		discoverMod(modCandidates, sodium);
+		discoverMod(modCandidates, immersivePortals);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(modCandidates));
+		Assertions.assertTrue(exception.getMessage().contains("0.5.3"));
+		Assertions.assertFalse(exception.getMessage().contains("0.5.11 with 0.5.11"));
+	}
+
 
 	@Test
 	public void testMultiVersionJiJ() throws ModResolutionException, VersionParsingException {

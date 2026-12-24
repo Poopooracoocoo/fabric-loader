@@ -169,6 +169,21 @@ final class ResultAnalyzer {
 						formatVersionRequirements(newMod.getVersionIntervals())));
 			} else { // replace mod version only
 				ModCandidateImpl oldMod = oldMods.get(0);
+				boolean exactAllowedVersion = newMod.getVersionIntervals().size() == 1;
+				VersionInterval exactInterval = exactAllowedVersion ? newMod.getVersionIntervals().get(0) : null;
+
+				if (exactAllowedVersion && exactInterval.getMin() != null && exactInterval.getMin().equals(exactInterval.getMax())
+						&& exactInterval.isMinInclusive() && exactInterval.isMaxInclusive()) {
+					if (oldMod.getVersion().equals(exactInterval.getMin())) {
+						continue;
+					}
+
+					pw.printf("\n\t - %s", Localization.format("resolution.solution.replaceModVersion",
+							oldModsFormatted,
+							formatVersionRequirements(newMod.getVersionIntervals())));
+					continue;
+				}
+
 				boolean hasOverlap = !VersionInterval.and(newMod.getVersionIntervals(),
 						Collections.singletonList(new VersionIntervalImpl(oldMod.getVersion(), true, oldMod.getVersion(), true))).isEmpty();
 
