@@ -85,6 +85,17 @@ public class ModResolverTest {
 		Assertions.assertFalse(exception.getMessage().contains("'Fabric API' (fabric)"));
 	}
 
+	@Test
+	public void testFabricApiModuleName() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("fabric-api-base", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod)));
+		Assertions.assertTrue(exception.getMessage().contains("Fabric API"));
+		Assertions.assertFalse(exception.getMessage().contains("fabric-api-base"));
+	}
+
 
 	@Test
 	public void testMultiVersionJiJ() throws ModResolutionException, VersionParsingException {

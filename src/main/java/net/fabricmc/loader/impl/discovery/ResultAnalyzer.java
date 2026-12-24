@@ -425,6 +425,12 @@ final class ResultAnalyzer {
 			return "Fabric API";
 		}
 
+		String id = candidate.getId();
+
+		if (id.startsWith("fabric-api-") || id.matches("^fabric-.+-v\\d+$")) {
+			return "Fabric API";
+		}
+
 		String typePrefix;
 
 		switch (candidate.getMetadata().getType()) {
