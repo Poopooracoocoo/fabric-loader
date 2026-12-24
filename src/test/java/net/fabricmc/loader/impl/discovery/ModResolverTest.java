@@ -22,8 +22,10 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Assertions;
@@ -75,6 +77,70 @@ public class ModResolverTest {
 		Assertions.assertTrue(exception.getMessage().contains("aa"));
 		Assertions.assertTrue(exception.getMessage().contains("'AA' (aa) 1.0.0 is embedded in mod 'A' (a) 1.0.0"));
 		Assertions.assertFalse(exception.getMessage().contains("a.jar"));
+	}
+
+	@Test
+	public void testNestedConflictExplainedWhenDependencyIsDisabled() throws VersionParsingException {
+		ModDependency flywheelDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "flywheel", Arrays.asList(">=1.0"));
+		ModDependency embeddiumBreak = new ModDependencyImpl(ModDependency.Kind.BREAKS, "embeddium", Arrays.asList(">=0.3"));
+		ModCandidateImpl create = createMod(MockV1ModMetadata.builder("create", "1.0")
+				.addDependency(flywheelDependency)
+				.addNestedMod(MockV1ModMetadata.builder("flywheel", "1.0").addDependency(embeddiumBreak)));
+		ModCandidateImpl flywheel = create.getNestedMods().iterator().next();
+		ModCandidateImpl embeddium = createMod(MockV1ModMetadata.builder("embeddium", "0.3"));
+		ModCandidateImpl compatibleEmbeddium = createMod(MockV1ModMetadata.builder("embeddium", "0.2"));
+		Explanation missingFlywheel = new Explanation(Explanation.ErrorKind.HARD_DEP, create, flywheelDependency);
+		Explanation conflict = new Explanation(Explanation.ErrorKind.NEG_HARD_DEP, flywheel, embeddiumBreak);
+		ModSolver.Result result = ModSolver.Result.createFailure(
+				Arrays.asList(missingFlywheel, conflict, conflict, new Explanation(Explanation.ErrorKind.ROOT_FORCELOAD_SINGLE, create)),
+				Collections.singletonList(missingFlywheel), null);
+		Map<String, List<ModCandidateImpl>> modsById = new HashMap<>();
+		modsById.put("flywheel", Collections.singletonList(flywheel));
+		modsById.put("embeddium", Arrays.asList(embeddium, compatibleEmbeddium));
+
+		String error = ResultAnalyzer.gatherErrors(result, Collections.emptyMap(), modsById,
+				Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
+		String conflictText = "'FLYWHEEL' (flywheel) 1.0 is incompatible with version 0.3 or later of mod 'EMBEDDIUM' (embeddium)";
+		Assertions.assertTrue(error.contains(conflictText), error);
+		Assertions.assertEquals(error.indexOf(conflictText), error.lastIndexOf(conflictText));
+		Assertions.assertTrue(error.contains("'FLYWHEEL' (flywheel) 1.0 is embedded in mod 'CREATE' (create) 1.0"), error);
+		Assertions.assertTrue(error.contains("conflicting version is present: 0.3!"), error);
+		Assertions.assertFalse(error.contains("0.3/0.2"));
+	}
+
+	@Test
+	public void testNestedConflictExplainedByResolver() throws VersionParsingException {
+		ModCandidateImpl create = createMod(MockV1ModMetadata.builder("create", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "flywheel", Arrays.asList(">=1.0")))
+				.addNestedMod(MockV1ModMetadata.builder("flywheel", "1.0")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.BREAKS, "embeddium", Arrays.asList("*")))));
+		ModCandidateImpl embeddium = createMod(MockV1ModMetadata.builder("embeddium", "0.3"));
+		List<ModCandidateImpl> modCandidates = new ArrayList<>();
+		discoverMod(modCandidates, create);
+		discoverMod(modCandidates, embeddium);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(modCandidates));
+		Assertions.assertTrue(exception.getMessage().contains("'FLYWHEEL' (flywheel) 1.0 is incompatible with any version of mod 'EMBEDDIUM' (embeddium)"), exception.getMessage());
+		Assertions.assertTrue(exception.getMessage().contains("'FLYWHEEL' (flywheel) 1.0 is embedded in mod 'CREATE' (create) 1.0"), exception.getMessage());
+	}
+
+	@Test
+	public void testNestedMissingDependencyExplainedFromImmediateReason() throws VersionParsingException {
+		ModDependency childDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "child", Arrays.asList("*"));
+		ModDependency missingDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*"));
+		ModCandidateImpl parent = createMod(MockV1ModMetadata.builder("parent", "1.0")
+				.addDependency(childDependency)
+				.addNestedMod(MockV1ModMetadata.builder("child", "1.0").addDependency(missingDependency)));
+		ModCandidateImpl child = parent.getNestedMods().iterator().next();
+		Explanation parentExplanation = new Explanation(Explanation.ErrorKind.HARD_DEP, parent, childDependency);
+		Explanation childExplanation = new Explanation(Explanation.ErrorKind.HARD_DEP_NO_CANDIDATE, child, missingDependency);
+		ModSolver.Result result = ModSolver.Result.createFailure(
+				Arrays.asList(parentExplanation, childExplanation), Collections.singletonList(parentExplanation), null);
+
+		String error = ResultAnalyzer.gatherErrors(result, Collections.emptyMap(),
+				Collections.singletonMap("child", Collections.singletonList(child)), Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
+		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 requires any version of missing, which is missing!"), error);
+		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 is embedded in mod 'PARENT' (parent) 1.0"), error);
 	}
 
 	@Test

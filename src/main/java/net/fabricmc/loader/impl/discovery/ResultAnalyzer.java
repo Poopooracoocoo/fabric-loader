@@ -69,8 +69,27 @@ final class ResultAnalyzer {
 			}
 
 			List<ModCandidateImpl> matches = new ArrayList<>();
+			List<Explanation> explanations = new ArrayList<>(result.reason);
+			List<Explanation> immediateDependencies = new ArrayList<>();
 
-			for (Explanation explanation : result.reason) {
+			// The relaxed solver may disable a parent dependency and omit the nested conflict it caused.
+			for (Explanation explanation : result.immediateReason) {
+				if (explanation.error.isDependencyError && explanation.dep != null
+						&& (explanation.dep.getKind() == ModDependency.Kind.DEPENDS
+								|| explanation.dep.getKind() == ModDependency.Kind.BREAKS)) {
+					immediateDependencies.add(explanation);
+				}
+			}
+
+			Collections.sort(immediateDependencies);
+
+			for (Explanation explanation : immediateDependencies) {
+				boolean alreadyReported = explanations.stream()
+						.anyMatch(existing -> existing.mod == explanation.mod && existing.dep.equals(explanation.dep));
+				if (!alreadyReported) explanations.add(explanation);
+			}
+
+			for (Explanation explanation : explanations) {
 				assert explanation.error.isDependencyError;
 
 				ModDependency dep = explanation.dep;
@@ -81,6 +100,12 @@ final class ResultAnalyzer {
 				} else {
 					List<ModCandidateImpl> candidates = modsById.get(dep.getModId());
 					if (candidates != null) matches.addAll(candidates);
+				}
+
+				if (dep.getKind() == ModDependency.Kind.BREAKS) {
+					matches.removeIf(match -> !dep.matches(match.getVersion()));
+
+					if (matches.isEmpty()) continue;
 				}
 
 				addErrorToList(explanation.mod, explanation.dep, matches, envDisabledMods.containsKey(dep.getModId()),
