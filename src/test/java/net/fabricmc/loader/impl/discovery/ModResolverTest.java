@@ -99,6 +99,22 @@ public class ModResolverTest {
 	}
 
 	@Test
+	public void testFabricLoaderIsNotDisplayedAsAMod() throws VersionParsingException {
+		ModCandidateImpl loader = createMod(MockV1ModMetadata.builder("fabricloader", "0.20.1+local"));
+		ModCandidateImpl consumer = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabricloader", Arrays.asList(">=999"))));
+
+		List<ModCandidateImpl> modCandidates = new ArrayList<>();
+		discoverMod(modCandidates, loader);
+		discoverMod(modCandidates, consumer);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(modCandidates));
+		Assertions.assertTrue(exception.getMessage().contains("Fabric Loader"));
+		Assertions.assertFalse(exception.getMessage().contains("mod 'Fabric Loader' (fabricloader)"));
+	}
+
+	@Test
 	public void testLegacyFabricDependencyUnsupportedOnMinecraft261() throws VersionParsingException {
 		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
 				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList("*"))));
