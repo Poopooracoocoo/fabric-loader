@@ -59,16 +59,6 @@ final class ResultAnalyzer {
 			String prefix = "";
 			boolean suggestFix = true;
 
-			if (result.fix != null) {
-				pw.printf("\n%s", Localization.format("resolution.solutionHeader"));
-
-				formatFix(result.fix, result, selectedMods, modsById, envDisabledMods, envType, gameVersion, pw);
-
-				pw.printf("\n%s", Localization.format("resolution.depListHeader"));
-				prefix = "\t";
-				suggestFix = false;
-			}
-
 			List<ModCandidateImpl> matches = new ArrayList<>();
 			List<Explanation> explanations = new ArrayList<>(result.reason);
 			List<Explanation> immediateDependencies = new ArrayList<>();
@@ -132,6 +122,16 @@ final class ResultAnalyzer {
 
 			explanations.addAll(nestedDependencies);
 
+			if (result.fix != null) {
+				pw.printf("\n%s", Localization.format("resolution.solutionHeader"));
+
+				formatFix(result.fix, result, explanations, selectedMods, modsById, envDisabledMods, envType, gameVersion, pw);
+
+				pw.printf("\n%s", Localization.format("resolution.depListHeader"));
+				prefix = "\t";
+				suggestFix = false;
+			}
+
 			for (Explanation explanation : explanations) {
 				assert explanation.error.isDependencyError;
 
@@ -149,6 +149,22 @@ final class ResultAnalyzer {
 					matches.removeIf(match -> !dep.matches(match.getVersion()));
 
 					if (matches.isEmpty()) continue;
+				}
+
+				if (dep.getKind() == ModDependency.Kind.DEPENDS) {
+					List<ModCandidateImpl> matching = matches.stream()
+							.filter(match -> dep.matches(match.getVersion())).collect(Collectors.toList());
+					if (matching.size() == 1) {
+						ModCandidateImpl child = matching.get(0);
+						boolean explained = !child.isRoot() && child.getParentMods().contains(explanation.mod)
+								&& explanations.stream().anyMatch(other -> other.mod == child
+										&& other.dep.getKind() == ModDependency.Kind.DEPENDS
+										&& !other.dep.getModId().equals(explanation.mod.getId()));
+						if (explained) {
+							matches.clear();
+							continue;
+						}
+					}
 				}
 
 				addErrorToList(explanation.mod, explanation.dep, matches, envDisabledMods.containsKey(dep.getModId()),
@@ -193,7 +209,7 @@ final class ResultAnalyzer {
 	}
 
 	private static void formatFix(ModSolver.Fix fix,
-			ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
+			ModSolver.Result result, List<Explanation> explanations, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
 			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType, String gameVersion,
 			PrintWriter pw) {
 		if (formatConflictFix(result, selectedMods, modsById, pw)) {
@@ -245,6 +261,27 @@ final class ResultAnalyzer {
 				}
 
 				if (!roots.isEmpty()) {
+					Set<ModCandidateImpl> reported = Collections.newSetFromMap(new IdentityHashMap<>());
+
+					for (Explanation explanation : explanations) {
+						if (explanation.mod.isRoot() || explanation.dep.getKind() != ModDependency.Kind.DEPENDS
+								|| !explanation.dep.getModId().equals(newMod.getId())
+								|| oldMods.stream().anyMatch(old -> explanation.dep.matches(old.getVersion()))
+								|| reported.contains(explanation.mod)) continue;
+
+						Set<ModCandidateImpl> dependentRoots = Collections.newSetFromMap(new IdentityHashMap<>());
+						collectRootParents(explanation.mod, dependentRoots, Collections.newSetFromMap(new IdentityHashMap<>()));
+						if (dependentRoots.isEmpty() || !Collections.disjoint(dependentRoots, roots)) continue;
+						reported.add(explanation.mod);
+
+						pw.printf("\n\t - %s", Localization.format("resolution.solution.updateNestedDependent",
+								formatOldMods(dependentRoots), getName(explanation.mod), getVersion(explanation.mod),
+								formatVersionRequirements(explanation.dep.getVersionIntervals()),
+								getName(oldMods.get(0)), formatOldMods(roots)));
+					}
+
+					if (!reported.isEmpty()) continue;
+
 					pw.printf("\n\t - %s", Localization.format("resolution.solution.updateNestedParent",
 							formatOldMods(roots), formatOldMods(oldMods)));
 					continue;
@@ -484,12 +521,6 @@ final class ResultAnalyzer {
 		}
 
 		if (candidate.getId().equals("fabric-api")) {
-			return "Fabric API";
-		}
-
-		String id = candidate.getId();
-
-		if (id.startsWith("fabric-api-") || id.matches("^fabric-.+-v\\d+$")) {
 			return "Fabric API";
 		}
 

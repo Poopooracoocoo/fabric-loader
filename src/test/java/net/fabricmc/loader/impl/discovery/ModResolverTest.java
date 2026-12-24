@@ -162,6 +162,26 @@ public class ModResolverTest {
 				Collections.singletonMap("child", Collections.singletonList(child)), Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
 		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 requires any version of missing, which is missing!"), error);
 		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 is embedded in mod 'PARENT' (parent) 1.0"), error);
+		Assertions.assertFalse(error.contains("'PARENT' (parent) 1.0 requires any version of mod 'CHILD'"), error);
+	}
+
+	@Test
+	public void testParentDependencyRetainedWhenAnotherCandidateExists() throws VersionParsingException {
+		ModDependency childDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "child", Arrays.asList("*"));
+		ModDependency missingDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*"));
+		ModCandidateImpl parent = createMod(MockV1ModMetadata.builder("parent", "1.0")
+				.addDependency(childDependency)
+				.addNestedMod(MockV1ModMetadata.builder("child", "1.0").addDependency(missingDependency)));
+		ModCandidateImpl child = parent.getNestedMods().iterator().next();
+		ModCandidateImpl alternative = createMod(MockV1ModMetadata.builder("child", "2.0"));
+		Explanation parentExplanation = new Explanation(Explanation.ErrorKind.HARD_DEP, parent, childDependency);
+		Explanation childExplanation = new Explanation(Explanation.ErrorKind.HARD_DEP_NO_CANDIDATE, child, missingDependency);
+		ModSolver.Result result = ModSolver.Result.createFailure(
+				Arrays.asList(parentExplanation, childExplanation), Collections.singletonList(parentExplanation), null);
+
+		String error = ResultAnalyzer.gatherErrors(result, Collections.emptyMap(),
+				Collections.singletonMap("child", Arrays.asList(child, alternative)), Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
+		Assertions.assertTrue(error.contains("'PARENT' (parent) 1.0 requires any version of mod 'CHILD'"), error);
 	}
 
 	@Test
@@ -214,6 +234,29 @@ public class ModResolverTest {
 		Assertions.assertFalse(message.contains("Replace mod 'LIBGUI'"), message);
 		Assertions.assertTrue(message.contains("'LIBGUI' (libgui) 8.0 requires"), message);
 		Assertions.assertTrue(message.contains("1.20.2"), message);
+	}
+
+	@Test
+	public void testNestedModuleMismatchSuggestsDependentParent() throws VersionParsingException {
+		ModCandidateImpl indrev = createMod(MockV1ModMetadata.builder("indrev", "1.16.6")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "libgui", Arrays.asList("*")))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*")))
+				.addNestedMod(MockV1ModMetadata.builder("libgui", "8.0")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-resource-loader-v0", Arrays.asList(">=1 <2")))));
+		ModCandidateImpl fabric = createMod(MockV1ModMetadata.builder("fabric-api", "0.91")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-resource-loader-v0", Arrays.asList("*")))
+				.addNestedMod(MockV1ModMetadata.builder("fabric-resource-loader-v0", "3.1")));
+		List<ModCandidateImpl> candidates = new ArrayList<>();
+		discoverMod(candidates, indrev);
+		discoverMod(candidates, fabric);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(candidates, "1.20.3"));
+		String message = exception.getMessage();
+		Assertions.assertTrue(message.contains("Update or remove mod 'INDREV' (indrev) 1.16.6"), message);
+		Assertions.assertTrue(message.contains("Install missing"), message);
+		Assertions.assertTrue(message.contains("(fabric-resource-loader-v0)"), message);
+		Assertions.assertTrue(message.contains("'LIBGUI' (libgui) 8.0 is embedded in mod 'INDREV' (indrev) 1.16.6"), message);
+		Assertions.assertFalse(message.contains("'INDREV' (indrev) 1.16.6 requires any version of mod 'LIBGUI'"), message);
 	}
 
 	@Test
@@ -340,8 +383,7 @@ public class ModResolverTest {
 
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
 				() -> solveMods(Collections.singletonList(mod)));
-		Assertions.assertTrue(exception.getMessage().contains("Fabric API"));
-		Assertions.assertFalse(exception.getMessage().contains("fabric-api-base"));
+		Assertions.assertTrue(exception.getMessage().contains("'FABRIC-API-BASE' (fabric-api-base)"));
 	}
 
 	@Test
