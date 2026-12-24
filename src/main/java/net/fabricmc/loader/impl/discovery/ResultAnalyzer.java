@@ -39,8 +39,10 @@ import net.fabricmc.loader.api.metadata.version.VersionInterval;
 import net.fabricmc.loader.impl.discovery.ModSolver.AddModVar;
 import net.fabricmc.loader.impl.discovery.ModSolver.InactiveReason;
 import net.fabricmc.loader.impl.metadata.AbstractModMetadata;
+import net.fabricmc.loader.impl.util.LoaderUtil;
 import net.fabricmc.loader.impl.util.Localization;
 import net.fabricmc.loader.impl.util.StringUtil;
+import net.fabricmc.loader.impl.util.UrlUtil;
 import net.fabricmc.loader.impl.util.version.VersionIntervalImpl;
 
 final class ResultAnalyzer {
@@ -454,14 +456,6 @@ final class ResultAnalyzer {
 	}
 
 	private static String getName(ModCandidateImpl candidate) {
-		if (candidate.getId().equals("fabricloader") || candidate.getId().equals("fabric-loader")) {
-			return "Fabric Loader";
-		}
-
-		if (candidate.isBuiltin()) {
-			return candidate.getMetadata().getName();
-		}
-
 		if (candidate.getId().equals("fabric")) {
 			return "Fabric API (fabric)";
 		}
@@ -480,7 +474,10 @@ final class ResultAnalyzer {
 
 		switch (candidate.getMetadata().getType()) {
 		case AbstractModMetadata.TYPE_FABRIC_MOD:
-			typePrefix = String.format("%s ", Localization.format("resolution.type.mod"));
+			boolean isLoader = candidate.getOriginPaths() != null
+					&& UrlUtil.LOADER_CODE_SOURCE != null
+					&& candidate.getOriginPaths().contains(LoaderUtil.normalizePath(UrlUtil.LOADER_CODE_SOURCE));
+			typePrefix = isLoader ? "" : String.format("%s ", Localization.format("resolution.type.mod"));
 			break;
 		case AbstractModMetadata.TYPE_BUILTIN:
 		default:

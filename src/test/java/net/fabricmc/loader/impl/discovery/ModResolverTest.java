@@ -37,6 +37,8 @@ import net.fabricmc.loader.impl.ModContainerImpl;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.MockV1ModMetadata;
 import net.fabricmc.loader.impl.metadata.ModDependencyImpl;
+import net.fabricmc.loader.impl.util.LoaderUtil;
+import net.fabricmc.loader.impl.util.UrlUtil;
 import net.fabricmc.loader.impl.util.log.Log;
 import net.fabricmc.loader.impl.util.log.LogCategory;
 
@@ -100,7 +102,10 @@ public class ModResolverTest {
 
 	@Test
 	public void testFabricLoaderIsNotDisplayedAsAMod() throws VersionParsingException {
-		ModCandidateImpl loader = createMod(MockV1ModMetadata.builder("fabricloader", "0.20.1+local"));
+		ModCandidateImpl loader = ModCandidateImpl.createPlain(
+				Collections.singletonList(LoaderUtil.normalizePath(UrlUtil.LOADER_CODE_SOURCE)),
+				MockV1ModMetadata.builder("fabricloader", "0.20.1+local").setName("Fabric Loader").build(),
+				false, Collections.emptyList());
 		ModCandidateImpl consumer = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
 				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabricloader", Arrays.asList(">=999"))));
 
@@ -110,8 +115,23 @@ public class ModResolverTest {
 
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
 				() -> solveMods(modCandidates));
-		Assertions.assertTrue(exception.getMessage().contains("Fabric Loader"));
-		Assertions.assertFalse(exception.getMessage().contains("mod 'Fabric Loader' (fabricloader)"));
+		String message = exception.getMessage();
+		int detailsStart = message.indexOf("More details:");
+		Assertions.assertTrue(detailsStart > 0);
+		Assertions.assertTrue(message.substring(0, detailsStart).contains("'Fabric Loader' (fabricloader)"));
+		Assertions.assertTrue(message.substring(detailsStart).contains("'Fabric Loader' (fabricloader)"));
+		Assertions.assertFalse(message.toLowerCase(java.util.Locale.ROOT).contains("mod 'fabric loader' (fabricloader)"));
+	}
+
+	@Test
+	public void testAnotherModWithLoaderIdKeepsModLabel() throws VersionParsingException {
+		ModCandidateImpl loader = createMod(MockV1ModMetadata.builder("fabricloader", "0.20.1").setName("Fabric Loader"));
+		ModCandidateImpl consumer = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabricloader", Arrays.asList(">=999"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Arrays.asList(loader, consumer)));
+		Assertions.assertTrue(exception.getMessage().contains("mod 'Fabric Loader' (fabricloader)"));
 	}
 
 	@Test
