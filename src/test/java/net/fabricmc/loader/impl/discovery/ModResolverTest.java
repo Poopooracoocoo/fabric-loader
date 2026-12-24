@@ -72,6 +72,7 @@ public class ModResolverTest {
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(modCandidates));
 		Assertions.assertTrue(exception.getMessage().contains("aa"));
 		Assertions.assertTrue(exception.getMessage().contains("a.jar"));
+		Assertions.assertTrue(exception.getMessage().contains("embedded in"));
 	}
 
 	@Test

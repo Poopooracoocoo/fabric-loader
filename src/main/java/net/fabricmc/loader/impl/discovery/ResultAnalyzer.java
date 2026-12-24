@@ -394,6 +394,8 @@ final class ResultAnalyzer {
 		if (mentionMod) {
 			if (path == null) {
 				text = Localization.format(key, getName(mod), getVersion(mod));
+			} else if (loc.equals("normal")) {
+				text = Localization.format("resolution.jij.normalParent", getName(mod), getVersion(mod), path);
 			} else {
 				text = Localization.format(key, getName(mod), getVersion(mod), path);
 			}
