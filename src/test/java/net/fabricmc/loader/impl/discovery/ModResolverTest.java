@@ -73,8 +73,54 @@ public class ModResolverTest {
 
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(modCandidates));
 		Assertions.assertTrue(exception.getMessage().contains("aa"));
-		Assertions.assertTrue(exception.getMessage().contains("a.jar"));
-		Assertions.assertTrue(exception.getMessage().contains("embedded in"));
+		Assertions.assertTrue(exception.getMessage().contains("'AA' (aa) 1.0.0 is embedded in mod 'A' (a) 1.0.0"));
+		Assertions.assertFalse(exception.getMessage().contains("a.jar"));
+	}
+
+	@Test
+	public void testNestedWarningShowsAllParents() throws VersionParsingException {
+		ModCandidateImpl outer = createMod(MockV1ModMetadata.builder("outer", "1.0.0")
+				.addNestedMod(MockV1ModMetadata.builder("middle", "1.0.0")
+						.addNestedMod(MockV1ModMetadata.builder("inner", "1.0.0")
+								.addDependency(new ModDependencyImpl(ModDependency.Kind.RECOMMENDS, "missing", Arrays.asList("*"))))));
+		ModCandidateImpl middle = outer.getNestedMods().iterator().next();
+		ModCandidateImpl inner = middle.getNestedMods().iterator().next();
+		ModCandidateImpl other = createMod(MockV1ModMetadata.builder("other", "1.0.0"));
+		inner.addParent(other);
+
+		String warning = ResultAnalyzer.gatherWarnings(Collections.singletonList(inner), Collections.emptyMap(),
+				Collections.emptyMap(), EnvType.CLIENT);
+		Assertions.assertTrue(warning.contains("'INNER' (inner) 1.0.0 is embedded in mod 'MIDDLE' (middle) 1.0.0"));
+		Assertions.assertTrue(warning.contains("'MIDDLE' (middle) 1.0.0 is embedded in mod 'OUTER' (outer) 1.0.0"));
+		Assertions.assertTrue(warning.contains("'INNER' (inner) 1.0.0 is embedded in mod 'OTHER' (other) 1.0.0"));
+		Assertions.assertFalse(warning.contains(".jar"));
+	}
+
+	@Test
+	public void testNestedDependencyShowsParents() throws VersionParsingException {
+		ModCandidateImpl outer = createMod(MockV1ModMetadata.builder("outer", "1.0.0")
+				.addNestedMod(MockV1ModMetadata.builder("inner", "1.0.0")));
+		ModCandidateImpl inner = outer.getNestedMods().iterator().next();
+		ModCandidateImpl consumer = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.RECOMMENDS, "inner", Arrays.asList(">=2"))));
+
+		String warning = ResultAnalyzer.gatherWarnings(Collections.singletonList(consumer),
+				Collections.singletonMap("inner", inner), Collections.emptyMap(), EnvType.CLIENT);
+		Assertions.assertTrue(warning.contains("'INNER' (inner) 1.0.0 is embedded in mod 'OUTER' (outer) 1.0.0"));
+		Assertions.assertFalse(warning.contains("consumer.jar"));
+	}
+
+	@Test
+	public void testRemovalSuggestionOmitsRootPath() {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("unwanted", "1.0.0"));
+		ModSolver.Fix fix = new ModSolver.Fix(Collections.emptyList(), Collections.singletonList(mod),
+				Collections.emptyMap(), Collections.emptyMap(), Collections.emptyMap());
+		ModSolver.Result result = ModSolver.Result.createFailure(Collections.emptyList(), Collections.emptyList(), fix);
+
+		String error = ResultAnalyzer.gatherErrors(result, Collections.emptyMap(), Collections.emptyMap(),
+				Collections.emptyMap(), EnvType.CLIENT, "1.21.11");
+		Assertions.assertTrue(error.contains("Remove mod 'UNWANTED' (unwanted) 1.0.0."));
+		Assertions.assertFalse(error.contains("unwanted.jar"));
 	}
 
 	@Test
@@ -121,6 +167,7 @@ public class ModResolverTest {
 		Assertions.assertTrue(message.substring(0, detailsStart).contains("'Fabric Loader' (fabricloader)"));
 		Assertions.assertTrue(message.substring(detailsStart).contains("'Fabric Loader' (fabricloader)"));
 		Assertions.assertFalse(message.toLowerCase(java.util.Locale.ROOT).contains("mod 'fabric loader' (fabricloader)"));
+		Assertions.assertFalse(message.contains(loader.getLocalPath()));
 	}
 
 	@Test

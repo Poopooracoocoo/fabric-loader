@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
@@ -46,7 +47,6 @@ import net.fabricmc.loader.impl.util.UrlUtil;
 import net.fabricmc.loader.impl.util.version.VersionIntervalImpl;
 
 final class ResultAnalyzer {
-	private static final boolean SHOW_PATH_INFO = true;
 	private static final boolean SHOW_INACTIVE = false;
 
 	@SuppressWarnings("unused")
@@ -117,7 +117,6 @@ final class ResultAnalyzer {
 							getName(mod),
 							getVersion(mod),
 							Localization.format(reasonKey)));
-					//appendJijInfo(mod, "\t", false, pw); TODO: show this without spamming too much
 				}
 			}
 		}
@@ -159,7 +158,7 @@ final class ResultAnalyzer {
 		}
 
 		for (ModCandidateImpl mod : fix.modsToRemove) {
-			pw.printf("\n\t - %s", Localization.format("resolution.solution.removeMod", getSolutionName(mod), getVersion(mod), mod.getLocalPath()));
+			pw.printf("\n\t - %s", Localization.format("resolution.solution.removeModNoPath", getSolutionName(mod), getVersion(mod)));
 		}
 
 		for (Entry<AddModVar, List<ModCandidateImpl>> entry : fix.modReplacements.entrySet()) {
@@ -347,95 +346,25 @@ final class ResultAnalyzer {
 			pw.printf("\n%s\t - %s", prefix, StringUtil.capitalize(Localization.format(key, args)));
 		}
 
-		if (SHOW_PATH_INFO) {
-			if (!mod.isRoot()) {
-				appendJijInfo(mod, prefix, true, pw);
-			}
+		Set<ModCandidateImpl> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+		appendJijInfo(mod, prefix, pw, visited);
 
-			for (ModCandidateImpl m : matches) {
-				if (m != mod) {
-					appendJijInfo(m, prefix, true, pw);
-				}
-			}
+		for (ModCandidateImpl match : matches) {
+			appendJijInfo(match, prefix, pw, visited);
 		}
 	}
 
-	private static void appendJijInfo(ModCandidateImpl mod, String prefix, boolean mentionMod, PrintWriter pw) {
-		String loc;
-		String path;
+	private static void appendJijInfo(ModCandidateImpl mod, String prefix, PrintWriter pw, Set<ModCandidateImpl> visited) {
+		if (!visited.add(mod)) return;
 
-		if (mod.getMetadata().getType().equals(AbstractModMetadata.TYPE_BUILTIN)) {
-			loc = "builtin";
-			path = null;
-		} else if (mod.isRoot()) {
-			loc = "root";
-			path = mod.getLocalPath();
-		} else {
-			loc = "normal";
+		List<ModCandidateImpl> parents = new ArrayList<>(mod.getParentMods());
+		parents.sort(ModCandidateImpl.ID_VERSION_COMPARATOR);
 
-			List<ModCandidateImpl> paths = new ArrayList<>();
-			paths.add(mod);
-
-			ModCandidateImpl cur = mod;
-
-			do {
-				ModCandidateImpl best = null;
-				int maxDiff = 0;
-
-				for (ModCandidateImpl parent : cur.getParentMods()) {
-					int diff = cur.getMinNestLevel() - parent.getMinNestLevel();
-
-					if (diff > maxDiff) {
-						best = parent;
-						maxDiff = diff;
-					}
-				}
-
-				if (best == null) break;
-
-				paths.add(best);
-				cur = best;
-			} while (!cur.isRoot());
-
-			StringBuilder pathSb = new StringBuilder();
-
-			for (int i = paths.size() - 1; i >= 0; i--) {
-				ModCandidateImpl m = paths.get(i);
-
-				if (pathSb.length() > 0) pathSb.append(" -> ");
-
-				if (m.hasPath()) {
-					pathSb.append(m.getLocalPath());
-				} else {
-					pathSb.append(m.getMetadata().getName());
-				}
-			}
-
-			path = pathSb.toString();
+		for (ModCandidateImpl parent : parents) {
+			pw.printf("\n%s\t - %s", prefix, StringUtil.capitalize(Localization.format("resolution.jij.embeddedIn",
+					getName(mod), getVersion(mod), getName(parent), getVersion(parent))));
+			appendJijInfo(parent, prefix, pw, visited);
 		}
-
-		String key = String.format("resolution.jij.%s%s", loc, mentionMod ? "" : "NoMention");
-		String text;
-
-		if (mentionMod) {
-			if (path == null) {
-				text = Localization.format(key, getName(mod), getVersion(mod));
-			} else if (loc.equals("normal")) {
-				text = Localization.format("resolution.jij.normalParent", getName(mod), getVersion(mod), path);
-			} else {
-				text = Localization.format(key, getName(mod), getVersion(mod), path);
-			}
-		} else {
-			if (path == null) {
-				text = Localization.format(key);
-			} else {
-				text = Localization.format(key, path);
-			}
-		}
-
-		pw.printf("\n%s\t - %s",
-				prefix,
-				StringUtil.capitalize(text));
 	}
 
 	@SuppressWarnings("unused")
@@ -445,11 +374,7 @@ final class ResultAnalyzer {
 		List<String> ret = new ArrayList<>(modsSorted.size());
 
 		for (ModCandidateImpl m : modsSorted) {
-			if (SHOW_PATH_INFO && m.hasPath() && !m.isBuiltin()) {
-				ret.add(Localization.format("resolution.solution.replaceMod.oldMod", getSolutionName(m), getVersion(m), m.getLocalPath()));
-			} else {
-				ret.add(Localization.format("resolution.solution.replaceMod.oldModNoPath", getSolutionName(m), getVersion(m)));
-			}
+			ret.add(Localization.format("resolution.solution.replaceMod.oldModNoPath", getSolutionName(m), getVersion(m)));
 		}
 
 		return formatEnumeration(ret, true);
