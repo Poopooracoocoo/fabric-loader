@@ -413,6 +413,14 @@ final class ResultAnalyzer {
 	}
 
 	private static String getName(ModCandidateImpl candidate) {
+		if (candidate.isBuiltin()) {
+			if (candidate.getId().equals("fabricloader") || candidate.getId().equals("fabric-loader")) {
+				return "Fabric Loader";
+			}
+
+			return candidate.getMetadata().getName();
+		}
+
 		if (candidate.getId().equals("fabric") || candidate.getId().equals("fabric-api")) {
 			return "Fabric API";
 		}
