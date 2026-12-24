@@ -354,6 +354,64 @@ public class ModResolverTest {
 	}
 
 	@Test
+	public void testFabricApiInstallSuggestionsCombineVersionRequirements() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("immersive_portals", "3.3.9")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-api", Arrays.asList(">=0.87.0")))
+				.addNestedMod(MockV1ModMetadata.builder("imm_ptl_core", "3.3.9")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList(">=0.28.1"))))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "imm_ptl_core", Arrays.asList("*"))));
+		List<ModCandidateImpl> candidates = new ArrayList<>();
+		discoverMod(candidates, mod);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(candidates, "1.20.1"));
+		String message = exception.getMessage();
+		String solution = message.substring(0, message.indexOf("More details:"));
+		Assertions.assertTrue(solution.contains("Install Fabric API, version 0.87.0 or later."), message);
+		Assertions.assertEquals(solution.indexOf("Install Fabric API"), solution.lastIndexOf("Install Fabric API"), message);
+		Assertions.assertTrue(message.contains("0.28.1 or later of Fabric API (fabric)"), message);
+		Assertions.assertTrue(message.contains("0.87.0 or later of fabric-api"), message);
+	}
+
+	@Test
+	public void testFabricApiIncompatibleRequirementsAreNotCombined() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-api", Arrays.asList(">=0.87.0")))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList("<0.50.0"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod), "1.20.1"));
+		String solution = exception.getMessage().split("More details:")[0];
+		Assertions.assertNotEquals(solution.indexOf("Install Fabric API"), solution.lastIndexOf("Install Fabric API"), exception.getMessage());
+	}
+
+	@Test
+	public void testFabricApiSuggestionsKeepUpperBound() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList(">=0.28.1 <1.0")))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-api", Arrays.asList(">=0.87.0"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod), "1.20.1"));
+		String solution = exception.getMessage().split("More details:")[0];
+		Assertions.assertTrue(solution.contains("Install Fabric API, any version between 0.87.0 (inclusive) and 1.0 (exclusive)."), exception.getMessage());
+		Assertions.assertEquals(solution.indexOf("Install Fabric API"), solution.lastIndexOf("Install Fabric API"), exception.getMessage());
+	}
+
+	@Test
+	public void testFabricApiSuggestionDoesNotSuppressUnsupportedLegacyId() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList(">=0.28.1")))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-api", Arrays.asList(">=0.87.0"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod), "26.1"));
+		String message = exception.getMessage();
+		Assertions.assertTrue(message.contains("Install Fabric API, version 0.87.0 or later."), message);
+		Assertions.assertTrue(message.contains("depends on the legacy Fabric API ID fabric"), message);
+		Assertions.assertTrue(message.contains("Update mod 'CONSUMER' (consumer)"), message);
+	}
+
+	@Test
 	public void testFabricLoaderIsNotDisplayedAsAMod() throws VersionParsingException {
 		ModCandidateImpl loader = ModCandidateImpl.createPlain(
 				Collections.singletonList(LoaderUtil.normalizePath(UrlUtil.LOADER_CODE_SOURCE)),

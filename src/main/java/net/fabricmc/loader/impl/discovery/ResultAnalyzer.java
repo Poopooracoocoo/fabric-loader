@@ -217,12 +217,41 @@ final class ResultAnalyzer {
 		}
 
 		boolean legacyFabricUpdateShown = false;
+		List<VersionInterval> combinedFabricVersions = null;
+		boolean hasLegacyFabric = false;
+		boolean hasFabricApi = false;
+
+		for (AddModVar mod : fix.modsToAdd) {
+			String id = mod.getId();
+			if ((!id.equals("fabric") && !id.equals("fabric-api"))
+					|| isUnsupportedLegacyFabric(gameVersion, id) || envDisabledMods.containsKey(id)) continue;
+
+			hasLegacyFabric |= id.equals("fabric");
+			hasFabricApi |= id.equals("fabric-api");
+			combinedFabricVersions = combinedFabricVersions == null
+					? new ArrayList<>(mod.getVersionIntervals())
+					: VersionInterval.and(combinedFabricVersions, mod.getVersionIntervals());
+		}
+
+		boolean combineFabric = hasLegacyFabric && hasFabricApi && !combinedFabricVersions.isEmpty();
+		boolean combinedFabricShown = false;
 
 		for (AddModVar mod : fix.modsToAdd) {
 			if (isUnsupportedLegacyFabric(gameVersion, mod.getId())) {
 				if (!legacyFabricUpdateShown) {
 					printLegacyFabricUpgradeSuggestion(result, gameVersion, pw);
 					legacyFabricUpdateShown = true;
+				}
+
+				continue;
+			}
+
+			if (combineFabric && (mod.getId().equals("fabric") || mod.getId().equals("fabric-api"))
+					&& !envDisabledMods.containsKey(mod.getId())) {
+				if (!combinedFabricShown) {
+					pw.printf("\n\t - %s", Localization.format("resolution.solution.addMod",
+							"Fabric API", formatVersionRequirements(combinedFabricVersions)));
+					combinedFabricShown = true;
 				}
 
 				continue;
