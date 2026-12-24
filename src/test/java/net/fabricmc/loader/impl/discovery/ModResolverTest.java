@@ -260,6 +260,31 @@ public class ModResolverTest {
 	}
 
 	@Test
+	public void testNestedFabricApiMismatchPreservesDetails() throws VersionParsingException {
+		ModCandidateImpl indrev = createMod(MockV1ModMetadata.builder("indrev", "1.16.6-BETA")
+				.setName("Industrial Revolution")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "libgui", Arrays.asList("*")))
+				.addNestedMod(MockV1ModMetadata.builder("libgui", "8.0.0+1.20").setName("LibGUI")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-networking-api-v1", Arrays.asList(">=1.0.21 <2")))));
+		ModCandidateImpl fabric = createMod(MockV1ModMetadata.builder("fabric-api", "0.91.1+1.20.3")
+				.setName("Fabric API")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric-networking-api-v1", Arrays.asList("*")))
+				.addNestedMod(MockV1ModMetadata.builder("fabric-networking-api-v1", "3.1.1+901470e43b").setName("Fabric Networking API (v1)")));
+		List<ModCandidateImpl> candidates = new ArrayList<>();
+		discoverMod(candidates, indrev);
+		discoverMod(candidates, fabric);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(candidates, "1.20.3"));
+		String message = exception.getMessage();
+		String solution = message.substring(0, message.indexOf("More details:"));
+		Assertions.assertTrue(solution.contains("Update or remove mod 'Industrial Revolution' (indrev) 1.16.6-BETA, or check whether a version compatible with your Minecraft version is available."), message);
+		Assertions.assertFalse(solution.contains("Fabric API"), message);
+		Assertions.assertTrue(message.contains("Mod 'LibGUI' (libgui) 8.0.0+1.20 is embedded in mod 'Industrial Revolution' (indrev) 1.16.6-BETA"), message);
+		Assertions.assertTrue(message.contains("Mod 'Fabric Networking API (v1)' (fabric-networking-api-v1) 3.1.1+901470e43b is embedded in Fabric API (fabric-api) 0.91.1+1.20.3"), message);
+		Assertions.assertTrue(message.contains("requires any version between"), message);
+	}
+
+	@Test
 	public void testNestedWarningShowsAllParents() throws VersionParsingException {
 		ModCandidateImpl outer = createMod(MockV1ModMetadata.builder("outer", "1.0.0")
 				.addNestedMod(MockV1ModMetadata.builder("middle", "1.0.0")

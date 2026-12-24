@@ -275,9 +275,7 @@ final class ResultAnalyzer {
 						reported.add(explanation.mod);
 
 						pw.printf("\n\t - %s", Localization.format("resolution.solution.updateNestedDependent",
-								formatOldMods(dependentRoots), getName(explanation.mod), getVersion(explanation.mod),
-								formatVersionRequirements(explanation.dep.getVersionIntervals()),
-								getName(oldMods.get(0)), formatOldMods(roots)));
+								formatOldMods(dependentRoots)));
 					}
 
 					if (!reported.isEmpty()) continue;
@@ -521,7 +519,7 @@ final class ResultAnalyzer {
 		}
 
 		if (candidate.getId().equals("fabric-api")) {
-			return "Fabric API";
+			return "Fabric API (fabric-api)";
 		}
 
 		String typePrefix;
