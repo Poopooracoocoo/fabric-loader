@@ -195,6 +195,28 @@ public class ModResolverTest {
 	}
 
 	@Test
+	public void testResolverExplainsNestedGameMismatchAlongsideMissingDependencies() throws VersionParsingException {
+		ModCandidateImpl minecraft = ModCandidateImpl.createPlain(Collections.singletonList(Paths.get("minecraft.jar")),
+				new BuiltinMetadataWrapper(MockV1ModMetadata.builder("minecraft", "1.20.2").build()),
+				false, Collections.emptyList());
+		ModCandidateImpl parent = createMod(MockV1ModMetadata.builder("indrev", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList(">=0.32")))
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "libgui", Arrays.asList("*")))
+				.addNestedMod(MockV1ModMetadata.builder("libgui", "8.0")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "minecraft", Arrays.asList("1.20.1")))));
+		List<ModCandidateImpl> candidates = new ArrayList<>();
+		discoverMod(candidates, parent);
+		discoverMod(candidates, minecraft);
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(candidates));
+		String message = exception.getMessage();
+		Assertions.assertTrue(message.contains("Install Fabric API"), message);
+		Assertions.assertFalse(message.contains("Replace mod 'LIBGUI'"), message);
+		Assertions.assertTrue(message.contains("'LIBGUI' (libgui) 8.0 requires"), message);
+		Assertions.assertTrue(message.contains("1.20.2"), message);
+	}
+
+	@Test
 	public void testNestedWarningShowsAllParents() throws VersionParsingException {
 		ModCandidateImpl outer = createMod(MockV1ModMetadata.builder("outer", "1.0.0")
 				.addNestedMod(MockV1ModMetadata.builder("middle", "1.0.0")

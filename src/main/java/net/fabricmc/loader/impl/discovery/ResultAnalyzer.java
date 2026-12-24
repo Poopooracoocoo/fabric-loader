@@ -264,17 +264,6 @@ final class ResultAnalyzer {
 					if (alts != null && !alts.isEmpty()) newModName = getSolutionName(alts.get(0));
 				}
 
-				private static void collectRootParents(ModCandidateImpl mod, Set<ModCandidateImpl> roots, Set<ModCandidateImpl> visited) {
-					if (!visited.add(mod)) return;
-					if (mod.isRoot()) {
-						roots.add(mod);
-					} else {
-						for (ModCandidateImpl parent : mod.getParentMods()) {
-							collectRootParents(parent, roots, visited);
-						}
-					}
-				}
-
 				pw.printf("\n\t - %s", Localization.format("resolution.solution.replaceMod",
 						oldModsFormatted,
 						newModName,
@@ -342,6 +331,17 @@ final class ResultAnalyzer {
 						pw.printf("\n\t\t - %s", Localization.format("resolution.solution.replaceModVersionDifferent.unknown"));
 					}
 				}
+			}
+		}
+	}
+
+	private static void collectRootParents(ModCandidateImpl mod, Set<ModCandidateImpl> roots, Set<ModCandidateImpl> visited) {
+		if (!visited.add(mod)) return;
+		if (mod.isRoot()) {
+			roots.add(mod);
+		} else {
+			for (ModCandidateImpl parent : mod.getParentMods()) {
+				collectRootParents(parent, roots, visited);
 			}
 		}
 	}
