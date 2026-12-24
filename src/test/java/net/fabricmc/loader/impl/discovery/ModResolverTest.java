@@ -125,6 +125,26 @@ public class ModResolverTest {
 	}
 
 	@Test
+	public void testConflictPotentialSolutionRemovesConflictingMod() throws VersionParsingException {
+		ModDependency breakDependency = new ModDependencyImpl(ModDependency.Kind.BREAKS, "embeddium", Arrays.asList("*"));
+		ModCandidateImpl flywheel = createMod(MockV1ModMetadata.builder("flywheel", "1.0")
+				.addDependency(breakDependency));
+		ModCandidateImpl embeddium = createMod(MockV1ModMetadata.builder("embeddium", "0.3"));
+		Explanation conflict = new Explanation(Explanation.ErrorKind.NEG_HARD_DEP, flywheel, breakDependency);
+		ModSolver.Fix fix = new ModSolver.Fix(Collections.emptyList(), Collections.emptyList(),
+				Collections.emptyMap(), Collections.singletonMap("embeddium", embeddium), Collections.emptyMap());
+		ModSolver.Result result = ModSolver.Result.createFailure(
+				Collections.singletonList(conflict), Collections.singletonList(conflict), fix);
+
+		String error = ResultAnalyzer.gatherErrors(result,
+				Collections.singletonMap("embeddium", embeddium),
+				Collections.singletonMap("embeddium", Collections.singletonList(embeddium)),
+				Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
+		Assertions.assertTrue(error.contains("Remove mod 'EMBEDDIUM' (embeddium) 0.3"), error);
+		Assertions.assertFalse(error.contains("Replace mod 'Flywheel'"), error);
+	}
+
+	@Test
 	public void testNestedMissingDependencyExplainedFromImmediateReason() throws VersionParsingException {
 		ModDependency childDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "child", Arrays.asList("*"));
 		ModDependency missingDependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*"));

@@ -19,6 +19,7 @@ package net.fabricmc.loader.impl.discovery;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -153,6 +154,10 @@ final class ResultAnalyzer {
 			ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
 			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType, String gameVersion,
 			PrintWriter pw) {
+		if (formatConflictFix(result, selectedMods, modsById, pw)) {
+			return;
+		}
+
 		boolean legacyFabricUpdateShown = false;
 
 		for (AddModVar mod : fix.modsToAdd) {
@@ -483,6 +488,47 @@ final class ResultAnalyzer {
 			pw.printf("\n\t - %s", Localization.format("resolution.solution.updateLegacyFabricDependent",
 					"the mod", gameVersion));
 		}
+	}
+
+	private static boolean formatConflictFix(ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods,
+			Map<String, List<ModCandidateImpl>> modsById, PrintWriter pw) {
+		List<Explanation> conflicts = new ArrayList<>();
+
+		for (Collection<Explanation> explanations : Arrays.asList(result.immediateReason, result.reason)) {
+			if (explanations == null) continue;
+
+			for (Explanation explanation : explanations) {
+				if (explanation.dep == null || explanation.dep.getKind() != ModDependency.Kind.BREAKS) continue;
+
+				boolean duplicate = conflicts.stream()
+						.anyMatch(existing -> existing.mod == explanation.mod && existing.dep.equals(explanation.dep));
+
+				if (!duplicate) conflicts.add(explanation);
+			}
+		}
+
+		if (conflicts.isEmpty()) return false;
+
+		for (Explanation conflict : conflicts) {
+			ModCandidateImpl selected = selectedMods.get(conflict.dep.getModId());
+			List<ModCandidateImpl> matches = new ArrayList<>();
+
+			if (selected != null) {
+				matches.add(selected);
+			} else {
+				List<ModCandidateImpl> candidates = modsById.get(conflict.dep.getModId());
+				if (candidates != null) matches.addAll(candidates);
+			}
+
+			for (ModCandidateImpl match : matches) {
+				if (!conflict.dep.matches(match.getVersion())) continue;
+
+				pw.printf("\n\t - %s", Localization.format("resolution.solution.removeConflictingMod",
+						getName(match), getVersion(match)));
+			}
+		}
+
+		return true;
 	}
 
 	private static String getVersion(ModCandidateImpl candidate) {
