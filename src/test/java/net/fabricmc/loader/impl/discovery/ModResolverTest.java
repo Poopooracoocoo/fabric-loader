@@ -35,6 +35,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.Version;
 import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.api.metadata.ModDependency;
+import net.fabricmc.loader.api.metadata.version.VersionInterval;
 import net.fabricmc.loader.impl.ModContainerImpl;
 import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.metadata.MockV1ModMetadata;
@@ -161,6 +162,36 @@ public class ModResolverTest {
 				Collections.singletonMap("child", Collections.singletonList(child)), Collections.emptyMap(), EnvType.CLIENT, "1.20.1");
 		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 requires any version of missing, which is missing!"), error);
 		Assertions.assertTrue(error.contains("'CHILD' (child) 1.0 is embedded in mod 'PARENT' (parent) 1.0"), error);
+	}
+
+	@Test
+	public void testNestedReplacementExplainsFixedGameMismatchAndParent() throws VersionParsingException {
+		ModDependency dependency = new ModDependencyImpl(ModDependency.Kind.DEPENDS, "libgui", Arrays.asList("*"));
+		ModCandidateImpl parent = createMod(MockV1ModMetadata.builder("indrev", "1.0")
+				.addDependency(dependency)
+				.addNestedMod(MockV1ModMetadata.builder("libgui", "8.0")
+						.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "minecraft", Arrays.asList(">=1.20.1")))));
+		ModCandidateImpl libgui = parent.getNestedMods().iterator().next();
+		ModCandidateImpl minecraft = createMod(MockV1ModMetadata.builder("minecraft", "1.19.2"));
+		ModSolver.AddModVar replacement = new ModSolver.AddModVar("libgui", Version.parse("1"), false);
+		replacement.setVersionIntervals(Collections.singletonList(VersionInterval.INFINITE));
+		ModSolver.AddModVar fabric = new ModSolver.AddModVar("fabric", Version.parse("1"), false);
+		fabric.setVersionIntervals(Collections.singletonList(VersionInterval.INFINITE));
+		ModSolver.Fix fix = new ModSolver.Fix(Collections.singletonList(fabric), Collections.emptyList(),
+				Collections.singletonMap(replacement, Collections.singletonList(libgui)), Collections.emptyMap(), Collections.emptyMap());
+		Explanation parentExplanation = new Explanation(Explanation.ErrorKind.HARD_DEP, parent, dependency);
+		ModSolver.Result result = ModSolver.Result.createFailure(Collections.singletonList(parentExplanation),
+				Collections.singletonList(parentExplanation), fix);
+
+		String error = ResultAnalyzer.gatherErrors(result, Collections.singletonMap("minecraft", minecraft),
+				Collections.singletonMap("libgui", Collections.singletonList(libgui)),
+				Collections.emptyMap(), EnvType.CLIENT, "1.19.2");
+		Assertions.assertTrue(error.contains("Install Fabric API"), error);
+		Assertions.assertTrue(error.contains("Update or remove mod 'INDREV' (indrev) 1.0"), error);
+		Assertions.assertFalse(error.contains("Replace mod 'LIBGUI'"), error);
+		Assertions.assertTrue(error.contains("'LIBGUI' (libgui) 8.0 requires version 1.20.1 or later"), error);
+		Assertions.assertTrue(error.contains("1.19.2"), error);
+		Assertions.assertTrue(error.contains("'LIBGUI' (libgui) 8.0 is embedded in mod 'INDREV' (indrev) 1.0"), error);
 	}
 
 	@Test

@@ -90,6 +90,48 @@ final class ResultAnalyzer {
 				if (!alreadyReported) explanations.add(explanation);
 			}
 
+			// A relaxed solution can discard an embedded candidate before reporting its own constraints.
+			List<Explanation> nestedDependencies = new ArrayList<>();
+
+			for (Explanation explanation : explanations) {
+				if (explanation.dep.getKind() != ModDependency.Kind.DEPENDS) continue;
+
+				List<ModCandidateImpl> candidates = modsById.get(explanation.dep.getModId());
+				if (candidates == null) continue;
+
+				for (ModCandidateImpl candidate : candidates) {
+					if (candidate.isRoot() || !explanation.dep.matches(candidate.getVersion())) continue;
+
+					for (ModDependency dependency : candidate.getDependencies()) {
+						if (dependency.getKind() != ModDependency.Kind.DEPENDS
+								&& dependency.getKind() != ModDependency.Kind.BREAKS) continue;
+
+						ModCandidateImpl selected = selectedMods.get(dependency.getModId());
+						boolean unsatisfied;
+
+						if (selected != null) {
+							unsatisfied = dependency.matches(selected.getVersion()) != dependency.getKind().isPositive();
+						} else if (dependency.getKind() == ModDependency.Kind.DEPENDS) {
+							List<ModCandidateImpl> available = modsById.get(dependency.getModId());
+							unsatisfied = available == null || available.stream().noneMatch(m -> dependency.matches(m.getVersion()));
+						} else {
+							unsatisfied = false;
+						}
+
+						if (unsatisfied) {
+							boolean alreadyReported = explanations.stream().anyMatch(e -> e.mod == candidate && e.dep.equals(dependency))
+									|| nestedDependencies.stream().anyMatch(e -> e.mod == candidate && e.dep.equals(dependency));
+							if (!alreadyReported) {
+								nestedDependencies.add(new Explanation(dependency.getKind() == ModDependency.Kind.DEPENDS
+										? Explanation.ErrorKind.HARD_DEP : Explanation.ErrorKind.NEG_HARD_DEP, candidate, dependency));
+							}
+						}
+					}
+				}
+			}
+
+			explanations.addAll(nestedDependencies);
+
 			for (Explanation explanation : explanations) {
 				assert explanation.error.isDependencyError;
 
@@ -194,6 +236,21 @@ final class ResultAnalyzer {
 		for (Entry<AddModVar, List<ModCandidateImpl>> entry : fix.modReplacements.entrySet()) {
 			AddModVar newMod = entry.getKey();
 			List<ModCandidateImpl> oldMods = entry.getValue();
+			if (!oldMods.isEmpty() && oldMods.stream().noneMatch(ModCandidateImpl::isRoot)) {
+				Set<ModCandidateImpl> roots = Collections.newSetFromMap(new IdentityHashMap<>());
+				Set<ModCandidateImpl> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+
+				for (ModCandidateImpl oldMod : oldMods) {
+					collectRootParents(oldMod, roots, visited);
+				}
+
+				if (!roots.isEmpty()) {
+					pw.printf("\n\t - %s", Localization.format("resolution.solution.updateNestedParent",
+							formatOldMods(roots), formatOldMods(oldMods)));
+					continue;
+				}
+			}
+
 			String oldModsFormatted = formatOldMods(oldMods);
 
 			if (oldMods.size() != 1 || !oldMods.get(0).getId().equals(newMod.getId())) { // replace mods with another mod (different mod id)
@@ -205,6 +262,17 @@ final class ResultAnalyzer {
 				} else {
 					List<ModCandidateImpl> alts = modsById.get(newMod.getId());
 					if (alts != null && !alts.isEmpty()) newModName = getSolutionName(alts.get(0));
+				}
+
+				private static void collectRootParents(ModCandidateImpl mod, Set<ModCandidateImpl> roots, Set<ModCandidateImpl> visited) {
+					if (!visited.add(mod)) return;
+					if (mod.isRoot()) {
+						roots.add(mod);
+					} else {
+						for (ModCandidateImpl parent : mod.getParentMods()) {
+							collectRootParents(parent, roots, visited);
+						}
+					}
 				}
 
 				pw.printf("\n\t - %s", Localization.format("resolution.solution.replaceMod",
