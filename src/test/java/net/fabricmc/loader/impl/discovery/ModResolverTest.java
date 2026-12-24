@@ -482,8 +482,41 @@ public class ModResolverTest {
 
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
 				() -> solveMods(modCandidates));
-		Assertions.assertTrue(exception.getMessage().contains("0.5.3"));
+		Assertions.assertTrue(exception.getMessage().contains("incompatible with any version other than 0.5.3 of mod 'SODIUM' (sodium)"), exception.getMessage());
 		Assertions.assertFalse(exception.getMessage().contains("0.5.11 with 0.5.11"));
+	}
+
+	@Test
+	public void testMutualConflictOffersEitherRemovalAndKeepsOtherFixes() throws VersionParsingException {
+		ModCandidateImpl sodium = createMod(MockV1ModMetadata.builder("sodium", "0.5.13+mc1.20.1").setName("Sodium")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.BREAKS, "immersive_portals", Arrays.asList("<=5.1.3"))));
+		ModCandidateImpl portals = createMod(MockV1ModMetadata.builder("immersive_portals", "3.3.9").setName("Immersive Portals")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.BREAKS, "sodium", Arrays.asList("<0.5.3", ">0.5.3"))));
+		ModCandidateImpl other = createMod(MockV1ModMetadata.builder("other", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "missing", Arrays.asList("*"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Arrays.asList(sodium, portals, other), "1.20.1"));
+		String message = exception.getMessage();
+		String solution = message.substring(0, message.indexOf("More details:"));
+		Assertions.assertTrue(solution.contains("To resolve the conflict, remove either "), message);
+		Assertions.assertTrue(solution.contains("mod 'Sodium' (sodium) 0.5.13+mc1.20.1"), message);
+		Assertions.assertTrue(solution.contains("mod 'Immersive Portals' (immersive_portals) 3.3.9"), message);
+		Assertions.assertTrue(solution.contains("Install missing"), message);
+		Assertions.assertTrue(solution.contains("Other dependencies may require further changes."), message);
+		Assertions.assertFalse(solution.contains("\n\t - Remove mod"), message);
+		Assertions.assertTrue(message.contains("incompatible with any version other than 0.5.3 of mod 'Sodium' (sodium)"), message);
+		Assertions.assertTrue(message.contains("incompatible with version 5.1.3 or earlier of mod 'Immersive Portals'"), message);
+	}
+
+	@Test
+	public void testBreaksRangeDoesNotInventSingleAllowedVersion() throws VersionParsingException {
+		ModCandidateImpl sodium = createMod(MockV1ModMetadata.builder("sodium", "0.5.13"));
+		ModCandidateImpl portals = createMod(MockV1ModMetadata.builder("portals", "1.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.BREAKS, "sodium", Arrays.asList("<0.5.3", ">0.5.4"))));
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(Arrays.asList(sodium, portals)));
+		Assertions.assertFalse(exception.getMessage().contains("any version other than"), exception.getMessage());
+		Assertions.assertTrue(exception.getMessage().contains("any version before 0.5.3 or any version after 0.5.4"), exception.getMessage());
 	}
 
 

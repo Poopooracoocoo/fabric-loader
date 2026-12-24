@@ -212,7 +212,9 @@ final class ResultAnalyzer {
 			ModSolver.Result result, List<Explanation> explanations, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
 			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType, String gameVersion,
 			PrintWriter pw) {
-		if (formatConflictFix(result, selectedMods, modsById, pw)) {
+		Set<ModCandidateImpl> alternativeRemovals = Collections.newSetFromMap(new IdentityHashMap<>());
+
+		if (formatConflictFix(result, selectedMods, modsById, alternativeRemovals, pw)) {
 			return;
 		}
 
@@ -275,12 +277,15 @@ final class ResultAnalyzer {
 		}
 
 		for (ModCandidateImpl mod : fix.modsToRemove) {
+			if (alternativeRemovals.contains(mod)) continue;
 			pw.printf("\n\t - %s", Localization.format("resolution.solution.removeModNoPath", getSolutionName(mod), getVersion(mod)));
 		}
 
 		for (Entry<AddModVar, List<ModCandidateImpl>> entry : fix.modReplacements.entrySet()) {
 			AddModVar newMod = entry.getKey();
 			List<ModCandidateImpl> oldMods = entry.getValue();
+			if (!oldMods.isEmpty() && oldMods.stream().allMatch(alternativeRemovals::contains)
+					&& oldMods.stream().anyMatch(old -> old.getId().equals(newMod.getId()))) continue;
 			if (!oldMods.isEmpty() && oldMods.stream().noneMatch(ModCandidateImpl::isRoot)) {
 				Set<ModCandidateImpl> roots = Collections.newSetFromMap(new IdentityHashMap<>());
 				Set<ModCandidateImpl> visited = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -469,6 +474,17 @@ final class ResultAnalyzer {
 				gameVersion
 		};
 
+		if (dep.getKind() == ModDependency.Kind.BREAKS) {
+			List<VersionInterval> allowed = VersionInterval.not(dep.getVersionIntervals());
+			if (allowed.size() == 1) {
+				VersionInterval interval = allowed.get(0);
+				if (interval.getMin() != null && interval.getMin().equals(interval.getMax())
+						&& interval.isMinInclusive() && interval.isMaxInclusive()) {
+					args[3] = Localization.format("resolution.version.otherThan", interval.getMin());
+				}
+			}
+		}
+
 		String reason;
 
 		if (!matches.isEmpty()) {
@@ -617,7 +633,7 @@ final class ResultAnalyzer {
 	}
 
 	private static boolean formatConflictFix(ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods,
-			Map<String, List<ModCandidateImpl>> modsById, PrintWriter pw) {
+			Map<String, List<ModCandidateImpl>> modsById, Set<ModCandidateImpl> alternativeRemovals, PrintWriter pw) {
 		List<Explanation> conflicts = new ArrayList<>();
 
 		for (Collection<Explanation> explanations : Arrays.asList(result.immediateReason, result.reason)) {
@@ -634,6 +650,29 @@ final class ResultAnalyzer {
 		}
 
 		if (conflicts.isEmpty()) return false;
+
+		if (conflicts.size() == 2) {
+			Explanation first = conflicts.get(0);
+			Explanation second = conflicts.get(1);
+			ModCandidateImpl a = first.mod;
+			ModCandidateImpl b = second.mod;
+			List<ModCandidateImpl> aCandidates = modsById.get(a.getId());
+			List<ModCandidateImpl> bCandidates = modsById.get(b.getId());
+
+			if (a != b && a.isRoot() && b.isRoot() && !a.isBuiltin() && !b.isBuiltin()
+					&& first.dep.getModId().equals(b.getId()) && first.dep.matches(b.getVersion())
+					&& second.dep.getModId().equals(a.getId()) && second.dep.matches(a.getVersion())
+					&& (!selectedMods.containsKey(a.getId()) || selectedMods.get(a.getId()) == a)
+					&& (!selectedMods.containsKey(b.getId()) || selectedMods.get(b.getId()) == b)
+					&& (aCandidates == null || aCandidates.size() == 1 && aCandidates.get(0) == a)
+					&& (bCandidates == null || bCandidates.size() == 1 && bCandidates.get(0) == b)) {
+				alternativeRemovals.add(a);
+				alternativeRemovals.add(b);
+				pw.printf("\n\t - %s", Localization.format("resolution.solution.removeEitherConflictingMod",
+						getName(a), getVersion(a), getName(b), getVersion(b)));
+				return false;
+			}
+		}
 
 		for (Explanation conflict : conflicts) {
 			ModCandidateImpl selected = selectedMods.get(conflict.dep.getModId());
