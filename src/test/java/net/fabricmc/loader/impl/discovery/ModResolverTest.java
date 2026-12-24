@@ -69,8 +69,11 @@ public class ModResolverTest {
 		discoverMod(modCandidates, aMod);
 		discoverMod(modCandidates, bMod);
 
-		Assertions.assertThrows(ModResolutionException.class, () -> solveMods(modCandidates));
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class, () -> solveMods(modCandidates));
+		Assertions.assertTrue(exception.getMessage().contains("aa"));
+		Assertions.assertTrue(exception.getMessage().contains("a.jar"));
 	}
+
 
 	@Test
 	public void testMultiVersionJiJ() throws ModResolutionException, VersionParsingException {

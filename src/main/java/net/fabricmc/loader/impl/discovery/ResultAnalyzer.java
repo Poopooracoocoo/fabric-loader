@@ -43,7 +43,7 @@ import net.fabricmc.loader.impl.util.StringUtil;
 import net.fabricmc.loader.impl.util.version.VersionIntervalImpl;
 
 final class ResultAnalyzer {
-	private static final boolean SHOW_PATH_INFO = false;
+	private static final boolean SHOW_PATH_INFO = true;
 	private static final boolean SHOW_INACTIVE = false;
 
 	@SuppressWarnings("unused")
@@ -307,8 +307,14 @@ final class ResultAnalyzer {
 		}
 
 		if (SHOW_PATH_INFO) {
+			if (!mod.isRoot()) {
+				appendJijInfo(mod, prefix, true, pw);
+			}
+
 			for (ModCandidateImpl m : matches) {
-				appendJijInfo(m, prefix, true, pw);
+				if (m != mod) {
+					appendJijInfo(m, prefix, true, pw);
+				}
 			}
 		}
 	}
@@ -356,7 +362,12 @@ final class ResultAnalyzer {
 				ModCandidateImpl m = paths.get(i);
 
 				if (pathSb.length() > 0) pathSb.append(" -> ");
-				pathSb.append(m.getLocalPath());
+
+				if (m.hasPath()) {
+					pathSb.append(m.getLocalPath());
+				} else {
+					pathSb.append(m.getMetadata().getName());
+				}
 			}
 
 			path = pathSb.toString();
