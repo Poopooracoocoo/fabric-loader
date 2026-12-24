@@ -499,11 +499,12 @@ public class ModResolverTest {
 				() -> solveMods(Arrays.asList(sodium, portals, other), "1.20.1"));
 		String message = exception.getMessage();
 		String solution = message.substring(0, message.indexOf("More details:"));
-		Assertions.assertTrue(solution.contains("To resolve the conflict, remove either "), message);
+		Assertions.assertTrue(solution.contains("Remove either "), message);
 		Assertions.assertTrue(solution.contains("mod 'Sodium' (sodium) 0.5.13+mc1.20.1"), message);
 		Assertions.assertTrue(solution.contains("mod 'Immersive Portals' (immersive_portals) 3.3.9"), message);
 		Assertions.assertTrue(solution.contains("Install missing"), message);
-		Assertions.assertTrue(solution.contains("Other dependencies may require further changes."), message);
+		Assertions.assertFalse(solution.contains("To resolve the conflict"), message);
+		Assertions.assertFalse(solution.contains("Other dependencies may require further changes"), message);
 		Assertions.assertFalse(solution.contains("\n\t - Remove mod"), message);
 		Assertions.assertTrue(message.contains("incompatible with any version other than 0.5.3 of mod 'Sodium' (sodium)"), message);
 		Assertions.assertTrue(message.contains("incompatible with version 5.1.3 or earlier of mod 'Immersive Portals'"), message);
