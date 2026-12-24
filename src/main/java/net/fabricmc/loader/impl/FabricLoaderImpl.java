@@ -238,7 +238,7 @@ public final class FabricLoaderImpl extends net.fabricmc.loader.FabricLoader {
 
 		// resolve mods
 
-		modCandidates = ModResolver.resolve(modCandidates, getEnvironmentType(), envDisabledMods);
+		modCandidates = ModResolver.resolve(modCandidates, getEnvironmentType(), envDisabledMods, provider.getNormalizedGameVersion());
 
 		dumpModList(modCandidates);
 		dumpNonFabricMods(discoverer.getNonFabricMods());

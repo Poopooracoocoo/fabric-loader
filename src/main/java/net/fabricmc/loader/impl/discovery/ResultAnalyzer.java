@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.SemanticVersion;
+import net.fabricmc.loader.api.VersionParsingException;
 import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.api.metadata.version.VersionInterval;
 import net.fabricmc.loader.impl.discovery.ModSolver.AddModVar;
@@ -48,7 +49,7 @@ final class ResultAnalyzer {
 
 	@SuppressWarnings("unused")
 	static String gatherErrors(ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
-			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType) {
+			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType, String gameVersion) {
 		StringWriter sw = new StringWriter();
 
 		try (PrintWriter pw = new PrintWriter(sw)) {
@@ -58,7 +59,7 @@ final class ResultAnalyzer {
 			if (result.fix != null) {
 				pw.printf("\n%s", Localization.format("resolution.solutionHeader"));
 
-				formatFix(result.fix, result, selectedMods, modsById, envDisabledMods, envType, pw);
+				formatFix(result.fix, result, selectedMods, modsById, envDisabledMods, envType, gameVersion, pw);
 
 				pw.printf("\n%s", Localization.format("resolution.depListHeader"));
 				prefix = "\t";
@@ -80,7 +81,8 @@ final class ResultAnalyzer {
 					if (candidates != null) matches.addAll(candidates);
 				}
 
-				addErrorToList(explanation.mod, explanation.dep, matches, envDisabledMods.containsKey(dep.getModId()), suggestFix, prefix, pw);
+				addErrorToList(explanation.mod, explanation.dep, matches, envDisabledMods.containsKey(dep.getModId()),
+						suggestFix, prefix, gameVersion, pw);
 				matches.clear();
 			}
 
@@ -123,28 +125,39 @@ final class ResultAnalyzer {
 
 	private static void formatFix(ModSolver.Fix fix,
 			ModSolver.Result result, Map<String, ModCandidateImpl> selectedMods, Map<String, List<ModCandidateImpl>> modsById,
-			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType,
+			Map<String, Set<ModCandidateImpl>> envDisabledMods, EnvType envType, String gameVersion,
 			PrintWriter pw) {
+		boolean legacyFabricUpdateShown = false;
+
 		for (AddModVar mod : fix.modsToAdd) {
+			if (isUnsupportedLegacyFabric(gameVersion, mod.getId())) {
+				if (!legacyFabricUpdateShown) {
+					printLegacyFabricUpgradeSuggestion(result, gameVersion, pw);
+					legacyFabricUpdateShown = true;
+				}
+
+				continue;
+			}
+
 			Set<ModCandidateImpl> envDisabledAlternatives = envDisabledMods.get(mod.getId());
 
 			if (envDisabledAlternatives == null) {
 				pw.printf("\n\t - %s", Localization.format("resolution.solution.addMod",
-						mod.getId(),
+						getSolutionName(mod.getId()),
 						formatVersionRequirements(mod.getVersionIntervals())));
 			} else {
 				String envKey = String.format("environment.%s", envType.name().toLowerCase(Locale.ENGLISH));
 
 				pw.printf("\n\t - %s", Localization.format("resolution.solution.replaceModEnvDisabled",
 						formatOldMods(envDisabledAlternatives),
-						mod.getId(),
+						getSolutionName(mod.getId()),
 						formatVersionRequirements(mod.getVersionIntervals()),
 						Localization.format(envKey)));
 			}
 		}
 
 		for (ModCandidateImpl mod : fix.modsToRemove) {
-			pw.printf("\n\t - %s", Localization.format("resolution.solution.removeMod", getName(mod), getVersion(mod), mod.getLocalPath()));
+			pw.printf("\n\t - %s", Localization.format("resolution.solution.removeMod", getSolutionName(mod), getVersion(mod), mod.getLocalPath()));
 		}
 
 		for (Entry<AddModVar, List<ModCandidateImpl>> entry : fix.modReplacements.entrySet()) {
@@ -157,10 +170,10 @@ final class ResultAnalyzer {
 				ModCandidateImpl alt = selectedMods.get(newMod.getId());
 
 				if (alt != null) {
-					newModName = getName(alt);
+					newModName = getSolutionName(alt);
 				} else {
 					List<ModCandidateImpl> alts = modsById.get(newMod.getId());
-					if (alts != null && !alts.isEmpty()) newModName = getName(alts.get(0));
+					if (alts != null && !alts.isEmpty()) newModName = getSolutionName(alts.get(0));
 				}
 
 				pw.printf("\n\t - %s", Localization.format("resolution.solution.replaceMod",
@@ -248,7 +261,7 @@ final class ResultAnalyzer {
 						depMod = selectedMods.get(dep.getModId());
 
 						if (depMod == null || !dep.matches(depMod.getVersion())) {
-							addErrorToList(mod, dep, toList(depMod), envDisabledMods.containsKey(dep.getModId()), true, "", pw);
+							addErrorToList(mod, dep, toList(depMod), envDisabledMods.containsKey(dep.getModId()), true, "", null, pw);
 						}
 
 						break;
@@ -256,7 +269,7 @@ final class ResultAnalyzer {
 						depMod = selectedMods.get(dep.getModId());
 
 						if (depMod != null && dep.matches(depMod.getVersion())) {
-							addErrorToList(mod, dep, toList(depMod), false, true, "", pw);
+							addErrorToList(mod, dep, toList(depMod), false, true, "", null, pw);
 						}
 
 						break;
@@ -278,14 +291,19 @@ final class ResultAnalyzer {
 		return mod != null ? Collections.singletonList(mod) : Collections.emptyList();
 	}
 
-	private static void addErrorToList(ModCandidateImpl mod, ModDependency dep, List<ModCandidateImpl> matches, boolean presentForOtherEnv, boolean suggestFix, String prefix, PrintWriter pw) {
+	private static void addErrorToList(ModCandidateImpl mod, ModDependency dep, List<ModCandidateImpl> matches, boolean presentForOtherEnv,
+			boolean suggestFix, String prefix, String gameVersion, PrintWriter pw) {
+		boolean unsupportedLegacyFabric = matches.isEmpty()
+				&& dep.getKind().isPositive()
+				&& isUnsupportedLegacyFabric(gameVersion, dep.getModId());
 		Object[] args = new Object[] {
 				getName(mod),
 				getVersion(mod),
-				(matches.isEmpty() ? dep.getModId() : getName(matches.get(0))),
+				(matches.isEmpty() ? getDetailedDependencyName(dep.getModId()) : getName(matches.get(0))),
 				formatVersionRequirements(dep.getVersionIntervals()),
 				getVersions(matches),
-				matches.size()
+				matches.size(),
+				gameVersion
 		};
 
 		String reason;
@@ -313,10 +331,16 @@ final class ResultAnalyzer {
 			reason = "missing";
 		}
 
-		String key = String.format("resolution.%s.%s", dep.getKind().getKey(), reason);
+		String key = unsupportedLegacyFabric
+				? "resolution.depends.legacyFabricUnsupported"
+				: String.format("resolution.%s.%s", dep.getKind().getKey(), reason);
 		pw.printf("\n%s - %s", prefix, StringUtil.capitalize(Localization.format(key, args)));
 
-		if (suggestFix) {
+		if (suggestFix && !unsupportedLegacyFabric) {
+			if (dep.getModId().equals("fabric")) {
+				args[2] = "Fabric API";
+			}
+
 			key = String.format("resolution.%s.suggestion", dep.getKind().getKey());
 			pw.printf("\n%s\t - %s", prefix, StringUtil.capitalize(Localization.format(key, args)));
 		}
@@ -420,9 +444,9 @@ final class ResultAnalyzer {
 
 		for (ModCandidateImpl m : modsSorted) {
 			if (SHOW_PATH_INFO && m.hasPath() && !m.isBuiltin()) {
-				ret.add(Localization.format("resolution.solution.replaceMod.oldMod", getName(m), getVersion(m), m.getLocalPath()));
+				ret.add(Localization.format("resolution.solution.replaceMod.oldMod", getSolutionName(m), getVersion(m), m.getLocalPath()));
 			} else {
-				ret.add(Localization.format("resolution.solution.replaceMod.oldModNoPath", getName(m), getVersion(m)));
+				ret.add(Localization.format("resolution.solution.replaceMod.oldModNoPath", getSolutionName(m), getVersion(m)));
 			}
 		}
 
@@ -438,7 +462,11 @@ final class ResultAnalyzer {
 			return candidate.getMetadata().getName();
 		}
 
-		if (candidate.getId().equals("fabric") || candidate.getId().equals("fabric-api")) {
+		if (candidate.getId().equals("fabric")) {
+			return "Fabric API (fabric)";
+		}
+
+		if (candidate.getId().equals("fabric-api")) {
 			return "Fabric API";
 		}
 
@@ -460,6 +488,54 @@ final class ResultAnalyzer {
 		}
 
 		return String.format("%s'%s' (%s)", typePrefix, candidate.getMetadata().getName(), candidate.getId());
+	}
+
+	private static String getSolutionName(ModCandidateImpl candidate) {
+		return isFabricApiId(candidate.getId()) ? "Fabric API" : getName(candidate);
+	}
+
+	private static String getSolutionName(String modId) {
+		return isFabricApiId(modId) ? "Fabric API" : modId;
+	}
+
+	private static String getDetailedDependencyName(String modId) {
+		return modId.equals("fabric") ? "Fabric API (fabric)" : modId;
+	}
+
+	private static boolean isFabricApiId(String modId) {
+		return modId.equals("fabric") || modId.equals("fabric-api")
+				|| modId.startsWith("fabric-api-") || modId.matches("^fabric-.+-v\\d+$");
+	}
+
+	private static boolean isUnsupportedLegacyFabric(String gameVersion, String modId) {
+		if (!modId.equals("fabric") || gameVersion == null) return false;
+
+		try {
+			SemanticVersion version = SemanticVersion.parse(gameVersion);
+			int major = version.getVersionComponent(0);
+			int minor = version.getVersionComponent(1);
+
+			return major > 26 || major == 26 && minor >= 1;
+		} catch (VersionParsingException e) {
+			return false;
+		}
+	}
+
+	private static void printLegacyFabricUpgradeSuggestion(ModSolver.Result result, String gameVersion, PrintWriter pw) {
+		boolean foundDependent = false;
+
+		for (Explanation explanation : result.reason) {
+			if (!explanation.dep.getModId().equals("fabric") || !explanation.dep.getKind().isPositive()) continue;
+
+			pw.printf("\n\t - %s", Localization.format("resolution.solution.updateLegacyFabricDependent",
+					getSolutionName(explanation.mod), gameVersion));
+			foundDependent = true;
+		}
+
+		if (!foundDependent) {
+			pw.printf("\n\t - %s", Localization.format("resolution.solution.updateLegacyFabricDependent",
+					"the mod", gameVersion));
+		}
 	}
 
 	private static String getVersion(ModCandidateImpl candidate) {

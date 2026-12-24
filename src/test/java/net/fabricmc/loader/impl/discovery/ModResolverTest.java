@@ -83,7 +83,32 @@ public class ModResolverTest {
 		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
 				() -> solveMods(Collections.singletonList(mod)));
 		Assertions.assertTrue(exception.getMessage().contains("Fabric API"));
-		Assertions.assertFalse(exception.getMessage().contains("'Fabric API' (fabric)"));
+		Assertions.assertTrue(exception.getMessage().contains("Fabric API (fabric)"));
+	}
+
+	@Test
+	public void testLegacyFabricSuggestionUsesDisplayName() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList("*"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod), "1.21.11"));
+		Assertions.assertTrue(exception.getMessage().contains("Fabric API (fabric)"));
+		Assertions.assertTrue(exception.getMessage().contains("Install Fabric API"));
+		Assertions.assertFalse(exception.getMessage().contains("Install fabric"));
+	}
+
+	@Test
+	public void testLegacyFabricDependencyUnsupportedOnMinecraft261() throws VersionParsingException {
+		ModCandidateImpl mod = createMod(MockV1ModMetadata.builder("consumer", "1.0.0")
+				.addDependency(new ModDependencyImpl(ModDependency.Kind.DEPENDS, "fabric", Arrays.asList("*"))));
+
+		ModResolutionException exception = Assertions.assertThrows(ModResolutionException.class,
+				() -> solveMods(Collections.singletonList(mod), "26.1"));
+		Assertions.assertTrue(exception.getMessage().contains("depends on the legacy Fabric API ID fabric"));
+		Assertions.assertTrue(exception.getMessage().contains("Minecraft 26.1"));
+		Assertions.assertTrue(exception.getMessage().contains("Update"));
+		Assertions.assertFalse(exception.getMessage().contains("Install Fabric API"));
 	}
 
 	@Test
@@ -337,7 +362,11 @@ public class ModResolverTest {
 	}
 
 	private static Solution solveMods(List<ModCandidateImpl> modCandidates) throws ModResolutionException {
-		modCandidates = ModResolver.resolve(modCandidates, EnvType.CLIENT, Collections.emptyMap());
+		return solveMods(modCandidates, "1.21.11");
+	}
+
+	private static Solution solveMods(List<ModCandidateImpl> modCandidates, String gameVersion) throws ModResolutionException {
+		modCandidates = ModResolver.resolve(modCandidates, EnvType.CLIENT, Collections.emptyMap(), gameVersion);
 
 		// See net.fabricmc.loader.impl.FabricLoaderImpl#setup
 		List<ModContainerImpl> modContainers = modCandidates.stream()

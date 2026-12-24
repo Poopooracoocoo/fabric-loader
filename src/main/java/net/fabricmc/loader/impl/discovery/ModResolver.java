@@ -43,8 +43,13 @@ import net.fabricmc.loader.impl.util.log.LogCategory;
 
 public class ModResolver {
 	public static List<ModCandidateImpl> resolve(Collection<ModCandidateImpl> candidates, EnvType envType, Map<String, Set<ModCandidateImpl>> envDisabledMods) throws ModResolutionException {
+		return resolve(candidates, envType, envDisabledMods, null);
+	}
+
+	public static List<ModCandidateImpl> resolve(Collection<ModCandidateImpl> candidates, EnvType envType,
+			Map<String, Set<ModCandidateImpl>> envDisabledMods, String gameVersion) throws ModResolutionException {
 		long startTime = System.nanoTime();
-		List<ModCandidateImpl> result = findCompatibleSet(candidates, envType, envDisabledMods);
+		List<ModCandidateImpl> result = findCompatibleSet(candidates, envType, envDisabledMods, gameVersion);
 
 		long endTime = System.nanoTime();
 		Log.debug(LogCategory.RESOLUTION, "Mod resolution time: %.1f ms", (endTime - startTime) * 1e-6);
@@ -52,7 +57,8 @@ public class ModResolver {
 		return result;
 	}
 
-	private static List<ModCandidateImpl> findCompatibleSet(Collection<ModCandidateImpl> candidates, EnvType envType, Map<String, Set<ModCandidateImpl>> envDisabledMods) throws ModResolutionException {
+	private static List<ModCandidateImpl> findCompatibleSet(Collection<ModCandidateImpl> candidates, EnvType envType,
+			Map<String, Set<ModCandidateImpl>> envDisabledMods, String gameVersion) throws ModResolutionException {
 		// sort all mods by priority and group by id
 
 		List<ModCandidateImpl> allModsSorted = new ArrayList<>(candidates);
@@ -147,7 +153,7 @@ public class ModResolver {
 			}
 
 			throw new ModResolutionException("Some of your mods are incompatible with the game or each other!%s",
-					ResultAnalyzer.gatherErrors(result, selectedMods, modsById, envDisabledMods, envType));
+					ResultAnalyzer.gatherErrors(result, selectedMods, modsById, envDisabledMods, envType, gameVersion));
 		}
 
 		uniqueSelectedMods.sort(Comparator.comparing(ModCandidateImpl::getId));
